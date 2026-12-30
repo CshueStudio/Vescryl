@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "vescryl",
+  "version": "@VERSION@",
+  "name": "Vescryl",
+  "description": "Client-side terrain rendering and optional shaders for Minecraft.",
+  "license": "MPL-2.0",
+  "icon": "vescryl.png",
+  "environment": "client",
+  "contact": {
+    "sources": "https://github.com/CshueStudio/Vescryl",
+    "issues": "https://github.com/CshueStudio/Vescryl/issues"
+  },
+  "mixins": ["vescryl.mixins.json"],
+  "depends": {
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabricloader": ">=0.20.1",
+    "fabric-renderer-indigo": "=9.1.31+b9d63e335d"
+  },
+  "breaks": {"sodium": "*", "iris": "*"}
+}

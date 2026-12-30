@@ -3,18 +3,14 @@ use super::*;
 use gl::Texture as Tex;
 const SIDE: i32 = 2048;
 pub const SHADOW: (i32, i32) = (SIDE, SIDE);
-pub const FULL: (i32, i32) = (1920, 1080);
-pub const HALF: (i32, i32) = (960, 540);
 // Keep the game's output texture out of the framebuffer cache. Its
 // lifetime belongs to the external client, all other attachments are stable.
 #[derive(Default)]
 struct Graph {
     sets: std::collections::HashMap<[Option<Tex>; 6], gl::Framebuffer>,
-    hits: u64,
-    builds: u64,
-    depth_copies: u64,
 }
 pub struct Textures {
+    pub full: (i32, i32),
     graph: Option<std::cell::RefCell<Graph>>,
     pub fb: gl::Framebuffer,
     pub front: [Tex; 14],
@@ -58,7 +54,7 @@ unsafe fn picture(g: &Context, file: &str) -> Res<Tex> {
     Ok(tex)
 }
 impl Textures {
-    pub unsafe fn new(g: &Context) -> Res<Self> {
+    pub unsafe fn new(g: &Context, full: (i32, i32)) -> Res<Self> {
         let fb = g.create_framebuffer()?;
         g.bind_framebuffer(gl::FRAMEBUFFER, Some(fb));
         let mut all = vec![];
@@ -68,7 +64,11 @@ impl Textures {
             g.bind_texture(gl::TEXTURE_2D, Some(t));
             g.tex_storage_2d(
                 gl::TEXTURE_2D,
-                if mip { 11 } else { 1 },
+                if mip {
+                    size.0.max(size.1).ilog2() as i32 + 1
+                } else {
+                    1
+                },
                 fmt,
                 size.0,
                 size.1,
@@ -89,7 +89,7 @@ impl Textures {
         let mut pair = |sz, fmt| -> Res<[Tex; 2]> {
             Ok([allocate(sz, fmt, false)?, allocate(sz, fmt, false)?])
         };
-        let depth = pair(FULL, gl::DEPTH_COMPONENT32F)?;
+        let depth = pair(full, gl::DEPTH_COMPONENT32F)?;
         let shadow = pair(SHADOW, gl::DEPTH_COMPONENT32F)?;
         let shadow_rgb = pair(SHADOW, gl::RGBA8)?;
         let mut front = [depth[0]; 14];
@@ -106,7 +106,11 @@ impl Textures {
             (12, gl::RGBA8),
             (13, gl::R8),
         ] {
-            let dim = if matches!(i, 1 | 7) { HALF } else { FULL };
+            let dim = if matches!(i, 1 | 7) {
+                (full.0 / 2, full.1 / 2)
+            } else {
+                full
+            };
             front[i] = allocate(dim, fmt, matches!(i, 0 | 5))?;
             if !matches!(i, 6 | 12 | 13) {
                 back[i] = allocate(dim, fmt, matches!(i, 0 | 5))?;
@@ -133,12 +137,13 @@ impl Textures {
             gl::TEXTURE_MIN_FILTER,
             gl::NEAREST_MIPMAP_LINEAR as i32,
         );
-        let noise = picture(g, "high/noise.png")?;
-        let cloud = picture(g, "high/cloud-water.png")?;
+        let noise = picture(g, "config/vescryl/shaders/noise.png")?;
+        let cloud = picture(g, "config/vescryl/shaders/cloud-water.png")?;
         all.extend([noise, cloud]);
         crate::check(g)?;
         Ok(Self {
-            graph: Path::new("high/v10").is_file().then(Default::default),
+            full,
+            graph: Some(Default::default()),
             fb,
             front,
             back,
@@ -175,7 +180,6 @@ impl Textures {
             }
             key[5] = depth;
             if let Some(&target) = state.sets.get(&key) {
-                state.hits += 1;
                 g.bind_framebuffer(gl::FRAMEBUFFER, Some(target));
                 g.viewport(0, 0, dim.0, dim.1);
                 if check {
@@ -185,7 +189,6 @@ impl Textures {
             }
             fb = g.create_framebuffer()?;
             state.sets.insert(key, fb);
-            state.builds += 1;
             fresh = true;
         }
         g.bind_framebuffer(gl::FRAMEBUFFER, Some(fb));
@@ -223,9 +226,9 @@ impl Textures {
         let (tex, sz) = if shadow {
             (self.shadow[1], SHADOW)
         } else {
-            (self.depth[1], FULL)
+            (self.depth[1], self.full)
         };
-        if let Some(graph) = &self.graph {
+        if self.graph.is_some() {
             let src = if shadow {
                 self.shadow[0]
             } else {
@@ -248,30 +251,11 @@ impl Textures {
                 sz.1,
                 1,
             );
-            graph.borrow_mut().depth_copies += 1;
             return;
         }
         g.active_texture(gl::TEXTURE0 + 15);
         g.bind_texture(gl::TEXTURE_2D, Some(tex));
         g.copy_tex_sub_image_2d(gl::TEXTURE_2D, 0, 0, 0, 0, 0, sz.0, sz.1);
-    }
-    pub fn checkpoint(&self, reset: bool) {
-        if let Some(graph) = &self.graph {
-            let mut s = graph.borrow_mut();
-            if reset {
-                s.hits = 0;
-                s.builds = 0;
-                s.depth_copies = 0;
-            } else {
-                println!(
-                    "LAB v10_graph hits={} builds={} sets={} depth_copies={}",
-                    s.hits,
-                    s.builds,
-                    s.sets.len(),
-                    s.depth_copies
-                );
-            }
-        }
     }
     pub unsafe fn delete(self, g: &Context) {
         if let Some(graph) = self.graph {

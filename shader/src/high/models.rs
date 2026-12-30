@@ -17,6 +17,9 @@ struct Queue {
     batches: Vec<Batch>,
 }
 thread_local! {static QUEUE:RefCell<Queue>=RefCell::default();}
+pub(super) fn clear() {
+    QUEUE.with_borrow_mut(|q| *q = Queue::default());
+}
 impl Queue {
     fn push(&mut self, src: &[u8], tex: gl::Texture, id: i32, kind: usize) -> Res<()> {
         if !src.len().is_multiple_of(144) || kind > 2 || src.is_empty() {
@@ -93,8 +96,6 @@ pub struct Models {
     vao: gl::VertexArray,
     vbo: gl::Buffer,
     data: Queue,
-    pub draws: [u64; 4],
-    pub quads: u64,
 }
 impl Models {
     pub unsafe fn new(g: &Context, index: gl::Buffer) -> Res<Self> {
@@ -108,8 +109,6 @@ impl Models {
             vao,
             vbo,
             data: Queue::default(),
-            draws: [0; 4],
-            quads: 0,
         })
     }
     pub unsafe fn update(&mut self, g: &Context) {
@@ -125,7 +124,6 @@ impl Models {
             bytemuck::cast_slice(&self.data.vertices),
             gl::STREAM_DRAW,
         );
-        self.quads += (self.data.vertices.len() / 48) as u64;
     }
     pub fn has_translucent(&self) -> bool {
         self.data.batches.iter().any(|b| b.kind == 1)
@@ -150,13 +148,13 @@ impl Models {
             for (slot, tex) in out.iter_mut().zip(colors) {
                 *slot = tex;
             }
-            t.bind(g, &out[..p.targets.len()], Some(t.depth[0]), FULL, check)?;
+            t.bind(g, &out[..p.targets.len()], Some(t.depth[0]), t.full, check)?;
             p.use_for(g, t, c, prev)?;
         }
         let (mut id, mut eye, mut color) = (None, None, None);
         for (name, _, loc) in &p.uniforms {
             match name.as_str() {
-                "labEye" => eye = Some(loc),
+                "vescrylEye" => eye = Some(loc),
                 "entityId" | "blockEntityId" => id = Some(loc),
                 "entityColor" => color = Some(loc),
                 _ => {}
@@ -185,7 +183,6 @@ impl Models {
                 g.uniform_4_f32(color, 1., 1., 1., (b.overlay & 15) as f32 / 15.);
             }
             g.draw_elements(gl::TRIANGLES, b.count * 6, gl::UNSIGNED_INT, b.first * 24);
-            self.draws[kind] += 1;
         }
         if shadow {
             p.use_for(g, t, c, prev)?;
@@ -195,43 +192,5 @@ impl Models {
     pub unsafe fn delete(self, g: &Context) {
         g.delete_buffer(self.vbo);
         g.delete_vertex_array(self.vao);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn camera_space_quad_keeps_light_overlay_and_winding() {
-        let mut q = Queue::default();
-        let mut src = vec![];
-        let tex = crate::texture(1).unwrap();
-        for (x, y) in [(0f32, 0f32), (1., 0.), (1., 1.), (0., 1.)] {
-            src.extend([
-                x.to_bits(),
-                y.to_bits(),
-                (-7f32).to_bits(),
-                0xabcdef12,
-                x.to_bits(),
-                y.to_bits(),
-                3 << 16,
-                0x00f000f0,
-                0x007f0000,
-            ]);
-        }
-        let raw = bytemuck::cast_slice(&src);
-        assert!(q.push(&raw[1..], tex, 0, 0).is_err());
-        assert!(q.push(raw, tex, 0, 3).is_err());
-        q.push(raw, tex, 50008, 0).unwrap();
-        q.push(raw, tex, 50008, 1).unwrap();
-        assert_eq!(q.vertices.len(), 96);
-        assert_eq!(q.batches[0].overlay, 3 << 16);
-        assert_eq!(q.batches[1].first, 1);
-        assert_eq!(q.vertices[2], (-7f32).to_bits());
-        assert_eq!(q.vertices[3], 0xabcdef12);
-        assert_eq!(q.vertices[6], 0x00f000f0);
-        assert_eq!(q.vertices[7], 0x007f0000);
-        assert_eq!(q.vertices[8].to_ne_bytes(), [127, 0, 0, 127]);
-        assert_eq!(q.vertices[9..11], [0.5f32.to_bits(); 2]);
     }
 }

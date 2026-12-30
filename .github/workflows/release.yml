@@ -1,0 +1,49 @@
+name: Vescryl 배포
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: 클라이언트 빌드 및 배포
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: 빌드 도구 설치
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+      - name: 로더별 JAR 생성
+        run: |
+          cmp README.md docs/README.md
+          python3 build.py
+          cd dist
+          sha256sum --check SHA256SUMS
+      - name: GitHub Releases에 게시
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.jar dist/SHA256SUMS \
+            --verify-tag --title "Vescryl ${GITHUB_REF_NAME#v}" \
+            --notes-file docs/release.md

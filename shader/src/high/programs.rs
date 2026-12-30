@@ -22,27 +22,27 @@ pub struct Program {
     pub targets: Vec<usize>,
 }
 const MESH: &str = r#"
-layout(location=0) in vec3 labPosition;
-layout(location=1) in vec4 labColor;
-layout(location=2) in vec2 labUv;
-layout(location=3) in vec2 labLight;
-layout(location=4) in vec3 labNormal;
+layout(location=0) in vec3 vescrylPosition;
+layout(location=1) in vec4 vescrylColor;
+layout(location=2) in vec2 vescrylUv;
+layout(location=3) in vec2 vescrylLight;
+layout(location=4) in vec3 vescrylNormal;
 layout(location=5) in vec4 at_tangent;
-layout(location=6) in vec2 labMid;
-layout(location=7) in float labMat;
-#define mc_Entity vec4(labMat,labMat==32000.0 ? 1.0:0.0,0.0,0.0)
-#define mc_midTexCoord vec4(labMid,0.0,1.0)
-#define gl_Color labColor
-#define gl_Normal labNormal
-#define gl_Vertex vec4(labPosition-labEye,1.0)
-#define gl_MultiTexCoord0 vec4(labUv,0.0,1.0)
-#define gl_MultiTexCoord1 vec4((labLight+8.)/256.,0.0,1.0)
-uniform vec3 labEye;
+layout(location=6) in vec2 vescrylMid;
+layout(location=7) in float vescrylMat;
+#define mc_Entity vec4(vescrylMat,vescrylMat==32000.0 ? 1.0:0.0,0.0,0.0)
+#define mc_midTexCoord vec4(vescrylMid,0.0,1.0)
+#define gl_Color vescrylColor
+#define gl_Normal vescrylNormal
+#define gl_Vertex vec4(vescrylPosition-vescrylEye,1.0)
+#define gl_MultiTexCoord0 vec4(vescrylUv,0.0,1.0)
+#define gl_MultiTexCoord1 vec4((vescrylLight+8.)/256.,0.0,1.0)
+uniform vec3 vescrylEye;
 "#;
 const SCREEN: &str = r#"
-vec4 labUv(){return vec4(gl_VertexID==1?2.0:0.0,gl_VertexID==2?2.0:0.0,0.,1.);}
-vec4 labPos(){return vec4(labUv().xy*2.0-1.0,0.999999,1.0);}
-#define gl_MultiTexCoord0 labUv()
+vec4 vescrylUv(){return vec4(gl_VertexID==1?2.0:0.0,gl_VertexID==2?2.0:0.0,0.,1.);}
+vec4 vescrylPos(){return vec4(vescrylUv().xy*2.0-1.0,0.999999,1.0);}
+#define gl_MultiTexCoord0 vescrylUv()
 #define gl_MultiTexCoord1 vec4(0.0)
 #define gl_Color vec4(1.0)
 "#;
@@ -76,20 +76,20 @@ fn source(raw: &str, idx: usize, vertex: bool) -> String {
                 } else if idx >= 12 {
                     "(gbufferProjection*gbufferModelView*gl_Vertex)"
                 } else {
-                    "labPos()"
+                    "vescrylPos()"
                 },
             );
     } else {
-        h+="layout(location=0) out vec4 labOut[8];\nvec4 labShadow(sampler2DShadow t,vec3 p){return vec4(texture(t,p));}\n";
+        h+="layout(location=0) out vec4 vescrylOut[8];\nvec4 vescrylShadow(sampler2DShadow t,vec3 p){return vec4(texture(t,p));}\n";
         s = s
-            .replace("gl_FragData", "labOut")
+            .replace("gl_FragData", "vescrylOut")
             .replace("gl_Fog.start", "(far*0.75)")
             .replace("gl_Fog.scale", "(4.0/far)");
     }
     s = s
         .replace("texture2DLod(", "textureLod(")
         .replace("texture2D(", "texture(")
-        .replace("shadow2D(", "labShadow(");
+        .replace("shadow2D(", "vescrylShadow(");
     // Legacy alpha-test state is part of the render pipeline on core GL.
     if !vertex && matches!(idx, 0 | 2 | 4 | 12..=14) {
         let cutoff = if matches!(idx, 4 | 13) {
@@ -97,8 +97,8 @@ fn source(raw: &str, idx: usize, vertex: bool) -> String {
         } else {
             "0.1"
         };
-        s = s.replace("void main()", "void labFragment()");
-        s += &format!("\nvoid main(){{labFragment();if(labOut[0].a<={cutoff})discard;}}\n");
+        s = s.replace("void main()", "void vescrylFragment()");
+        s += &format!("\nvoid main(){{vescrylFragment();if(vescrylOut[0].a<={cutoff})discard;}}\n");
     }
     h + &s
 }
@@ -142,9 +142,9 @@ pub unsafe fn load(g: &Context, dir: &Path) -> Res<Vec<Program>> {
         };
         let vs = source(&read("vsh")?, idx, true);
         let fs = source(&read("fsh")?, idx, false);
-        let ssr = idx == 4 && dir.join("v10").exists();
+        let ssr = idx == 4;
         let fs = if ssr {
-            v9::reflection::specialize(fs)?
+            gpu::reflection::specialize(fs)?
         } else {
             fs
         };
@@ -158,9 +158,7 @@ pub unsafe fn load(g: &Context, dir: &Path) -> Res<Vec<Program>> {
                 .collect::<Result<_, _>>()?
         };
         let id = link(g, &vs, &fs).map_err(|msg| format!("{name} {msg}"))?;
-        if ssr {
-            println!("LAB v10_water linked=1 depth_reuse=1 squared_error=1");
-        }
+        if ssr {}
         let mut uniforms = Vec::new();
         for i in 0..g.get_active_uniforms(id) {
             let u = g.get_active_uniform(id, i).unwrap();
@@ -168,14 +166,6 @@ pub unsafe fn load(g: &Context, dir: &Path) -> Res<Vec<Program>> {
                 uniforms.push((u.name, u.utype, l));
             }
         }
-        println!(
-            "LAB high_link={name} mrt={targets:?} inputs={}",
-            uniforms
-                .iter()
-                .map(|u| u.0.as_str())
-                .collect::<Vec<_>>()
-                .join(",")
-        );
         stages.push(Program {
             name,
             id,

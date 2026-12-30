@@ -1,0 +1,53 @@
+#version 450 core
+layout(local_size_x=64) in;
+struct Cmd {uvec4 draw; uvec4 extra;};
+layout(std430,binding=0) buffer Commands {Cmd cmd[];};
+layout(std430,binding=1) readonly buffer Tiles {float z[];};
+layout(location=0) uniform mat4 vp;
+layout(location=4) uniform vec3 eye;
+layout(location=5) uniform int startIndex;
+layout(location=6) uniform int n;
+layout(location=8) uniform vec2 dimensions;
+layout(location=7) uniform int depthTest;
+void rejectDraw(int id, uint mask) {
+    cmd[id].draw.y=0;
+}
+void main(){
+    int j=int(gl_GlobalInvocationID.x);
+    if(j>=n)return;
+    int id=startIndex+j;
+    vec3 center=uintBitsToFloat(cmd[id].extra.yzw)-eye;
+    uint mask=cmd[id].extra.x;
+    vec3 r=mask==0u ? vec3(10.) : vec3((uvec3(mask)>>uvec3(8,16,24))&255u)*0.125;
+
+    uint axis=mask&255u;
+    if(axis>0u){
+        uint a=(axis-1u)/2u;
+        if(center[a]*((axis&1u)!=0u?1.:-1.)>r[a]){
+            rejectDraw(id,mask);return;
+        }
+    }
+    vec4 mid=vp*vec4(center,1.);
+    vec4 radius=abs(vp[0])*r.x+abs(vp[1])*r.y+abs(vp[2])*r.z;
+    float minW=mid.w-radius.w, maxW=mid.w+radius.w;
+    if(maxW<0.0){rejectDraw(id,mask);return;}
+    if(minW<=0.05){return;}
+    vec2 low=mid.xy-radius.xy, high=mid.xy+radius.xy;
+    vec2 lo=min(low/minW,low/maxW), hi=max(high/minW,high/maxW);
+    if(any(lessThan(hi,vec2(-1.008)))||any(greaterThan(lo,vec2(1.008)))){
+        rejectDraw(id,mask);return;
+    }
+    if(depthTest!=0){
+        ivec2 grid=(ivec2(dimensions)+7)/8;
+        ivec2 a=clamp(ivec2(floor((lo+1.)*(dimensions/16.)-0.375)),ivec2(0),grid-1);
+        ivec2 b=clamp(ivec2(floor((hi+1.)*(dimensions/16.)+0.375)),ivec2(0),grid-1);
+        // Monotone depth for the standard 0.05 .. 640 perspective in Camera.
+        float nearest=(640./639.95)*(1.-0.05/minW)-0.000006;
+        bool hidden=(b.x-a.x+1)*(b.y-a.y+1)<=2048;
+        for(int y=a.y;hidden&&y<=b.y;++y)
+            for(int x=a.x;x<=b.x;++x)
+                if(z[y*grid.x+x]>=nearest){hidden=false;break;}
+        if(hidden){rejectDraw(id,mask);return;}
+    }
+
+}

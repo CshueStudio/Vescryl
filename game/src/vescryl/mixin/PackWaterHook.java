@@ -10,6 +10,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Suppress only the vanilla underwater tint, preserving fire and block overlays. */
 @Mixin(ScreenEffectRenderer.class)
 abstract class PackWaterHook {
-    @Inject(method="submitWater",at=@At("HEAD"),cancellable=true)
-    private static void vescrylPackWater(CallbackInfo ci) {ci.cancel();}
+  @Inject(method = "submitWater", at = @At("HEAD"), cancellable = true)
+  private static void vescrylPackWater(CallbackInfo ci) {
+    if (vescryl.High.active()) ci.cancel();
+  }
 }

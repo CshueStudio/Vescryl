@@ -1,0 +1,21 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="MPL-2.0"
+issueTrackerURL="https://github.com/CshueStudio/Vescryl/issues"
+
+[[mods]]
+modId="vescryl"
+version="@VERSION@"
+displayName="Vescryl"
+logoFile="vescryl.png"
+description="Client-side terrain rendering and optional shaders for Minecraft."
+
+[[mixins]]
+config="vescryl.mixins.json"
+
+[[dependencies.vescryl]]
+modId="minecraft"
+type="required"
+versionRange="[26.3]"
+ordering="NONE"
+side="CLIENT"

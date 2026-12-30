@@ -1,0 +1,20 @@
+#version 450 core
+// Full-resolution maximum over each 8x8 tile. With standard GL depth,
+// even one sky sample must keep a tile from occluding the section behind it.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=15) uniform sampler2D frontDepth;
+layout(std430,binding=1) writeonly buffer Tiles {float z[];};
+void main(){
+    uvec2 tile=gl_GlobalInvocationID.xy;
+    uvec2 grid=(uvec2(textureSize(frontDepth,0))+7u)/8u;
+    if(any(greaterThanEqual(tile,grid)))return;
+    vec2 size=vec2(textureSize(frontDepth,0));
+    vec2 base=vec2(tile*8u)+1.;
+    vec4 maximum=vec4(0.);
+    // Gather at the boundary between four texel centers. Every 2x2 region
+    // contributes all four samples, with no workgroup synchronization.
+    for(int y=0;y<8;y+=2)
+        for(int x=0;x<8;x+=2)
+            maximum=max(maximum,textureGather(frontDepth,(base+vec2(x,y))/size,0));
+    z[tile.y*grid.x+tile.x]=max(max(maximum.x,maximum.y),max(maximum.z,maximum.w));
+}

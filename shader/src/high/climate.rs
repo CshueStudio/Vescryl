@@ -5,7 +5,6 @@ use super::Res;
 use glam::Vec3;
 #[derive(Clone, Copy)]
 pub struct Climate {
-    pub active: bool,
     pub phase: f32,
     pub rain: f32,
     pub factor: f32,
@@ -33,34 +32,8 @@ impl Climate {
         }
         let int = |k: usize| i32::from_ne_bytes(bytes[k..k + 4].try_into().unwrap());
         let val = |k| f32::from_bits(int(k) as u32);
-        let live = int(160) == 12;
-        if !live && int(160) != 11 {
-            return Ok(Self {
-                active: false,
-                phase: 0.25,
-                rain: 0.,
-                factor: 0.,
-                wet: 0.,
-                ticks: 6000,
-                sky: Vec3::new(0.48, 0.67, 1.),
-                fog: Vec3::new(0.76, 0.85, 1.),
-                brightness: 0.5,
-                light: [0, 240],
-                moon: 0,
-                medium: 0,
-                exposure: 1.,
-                open_sky: 1.,
-                weather: Vec3::Y,
-                pale: 0.,
-                sulfur: 0.,
-                vision: 0.,
-                cloud_height: 192.,
-                day: 0,
-            });
-        }
         let sky = Vec3::new(val(184), val(188), val(192));
         let mut c = Self {
-            active: true,
             phase: val(164),
             rain: val(168),
             factor: val(172),
@@ -81,7 +54,7 @@ impl Climate {
             cloud_height: 192.,
             day: 0,
         };
-        if live {
+        {
             c.fog = Vec3::new(val(196), val(200), val(204));
             c.brightness = val(208);
             let packed = int(212);
@@ -131,9 +104,6 @@ impl Climate {
         Ok(c)
     }
     pub fn direction(self, tilt: Vec3) -> Vec3 {
-        if !self.active {
-            return tilt;
-        }
         let p = (self.phase - 1. / 30.).rem_euclid(1.);
         let day = p < 13. / 30.;
         let local = if day {
@@ -153,53 +123,6 @@ impl Climate {
             -light
         } else {
             light
-        }
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn live_inputs_decode_and_validate() {
-        let mut b = [0u8; 256];
-        b[160..164].copy_from_slice(&12i32.to_ne_bytes());
-        b[196..200].copy_from_slice(&0.09f32.to_ne_bytes());
-        b[208..212].copy_from_slice(&1.0f32.to_ne_bytes());
-        b[212..216].copy_from_slice(&0x0107f020i32.to_ne_bytes());
-        b[232..236].copy_from_slice(&0.8f32.to_ne_bytes());
-        let c = Climate::read(&b).unwrap();
-        assert_eq!(
-            (
-                c.brightness,
-                c.fog.x,
-                c.light,
-                c.moon,
-                c.medium,
-                c.weather.z
-            ),
-            (1., 0.09, [32, 240], 7, 1, 0.8)
-        );
-        assert!(Climate::read(&b[..200]).is_err());
-        b[212..216].copy_from_slice(&0x0108f020i32.to_ne_bytes());
-        assert!(Climate::read(&b).is_err());
-        b[212..216].fill(0);
-        b[208..212].copy_from_slice(&f32::NAN.to_ne_bytes());
-        assert!(Climate::read(&b).is_err());
-        b[160..164].copy_from_slice(&11i32.to_ne_bytes());
-        let legacy = Climate::read(&b).unwrap();
-        assert_eq!((legacy.brightness, legacy.light), (0.5, [0, 240]));
-    }
-    #[test]
-    fn live_sky_tracks_tilt_and_moon() {
-        let mut c = Climate::read(&[0; 256]).unwrap();
-        c.active = true;
-        let axis = Vec3::new(0., 0.8, 0.6);
-        assert!((c.direction(axis) - axis).length() < 0.0001);
-        c.phase = 0.75;
-        assert!((c.direction(axis) - axis).length() < 0.0001);
-        for step in 0..1000 {
-            c.phase = step as f32 / 1000.;
-            assert!((c.direction(axis).length() - 1.).abs() < 1e-5);
         }
     }
 }

@@ -4,6 +4,9 @@ use super::{programs::Program, targets::Textures};
 use glam::{Mat4, Vec3};
 #[derive(Clone, Copy)]
 pub struct Camera {
+    pub flying: bool,
+    pub range: f32,
+    pub size: (i32, i32),
     pub eye: Vec3,
     pub climate: climate::Climate,
     pub view: Mat4,
@@ -16,6 +19,14 @@ pub struct Camera {
     pub frame: i32,
     pub smooth: f32,
 }
+pub fn size(data: &[u8]) -> Res<(i32, i32)> {
+    let width = i32::from_ne_bytes(data[140..144].try_into().unwrap());
+    let height = i32::from_ne_bytes(data[144..148].try_into().unwrap());
+    if !(16..=8192).contains(&width) || !(16..=8192).contains(&height) {
+        return Err("Unsupported framebuffer size".into());
+    }
+    Ok((width, height))
+}
 impl Camera {
     pub fn decode(
         data: &[u8],
@@ -27,14 +38,17 @@ impl Camera {
     ) -> Res<Self> {
         let int = |idx: usize| i32::from_ne_bytes(data[idx * 4..idx * 4 + 4].try_into().unwrap());
         let float = |idx: usize| f32::from_bits(int(idx) as u32);
-        if (int(35), int(36)) != targets::FULL {
-            return Err("only 1080p supported".into());
-        }
+        let size = size(data)?;
         let eye = Vec3::new(float(32), float(33), float(34));
         let view = Mat4::from_cols_array(&std::array::from_fn(float));
         // The game uses reversed depth, legacy shaderpacks use standard GL depth.
         let fovy = 2. * (1. / float(21).abs()).atan();
-        let proj = glam::camera::rh::proj::opengl::perspective(fovy, 1920. / 1080., 0.05, 640.);
+        let proj = glam::camera::rh::proj::opengl::perspective(
+            fovy,
+            size.0 as f32 / size.1 as f32,
+            0.05,
+            640.,
+        );
         let climate = climate::Climate::read(data)?;
         let sun = climate.direction(sun);
         let light = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, -sun, Vec3::NEG_Z)
@@ -45,6 +59,9 @@ impl Camera {
             return Err(format!("invalid camera {view:?} {proj:?} {eye:?} {fovy}"));
         }
         Ok(Self {
+            flying: int(39) != 0,
+            range: (int(40).clamp(2, 64) + 3) as f32 * 16.,
+            size,
             climate,
             eye,
             view,
@@ -66,6 +83,25 @@ impl Program {
         for (name, ty, loc) in &self.uniforms {
             let at = Some(loc);
             let n = name.as_str();
+            // Some drivers retain unused pack uniforms. Preserve the defaults for
+            // Nether biomes and auxiliary material maps in the Overworld.
+            if matches!(
+                n,
+                "heavyFog"
+                    | "inBasaltDeltas"
+                    | "inCrimsonForest"
+                    | "inNetherWastes"
+                    | "inSoulValley"
+                    | "inWarpedForest"
+                    | "normals"
+                    | "specular"
+                    | "starter"
+                    | "lightningBoltPosition"
+                    | "playerMood"
+                    | "velocity"
+            ) {
+                continue;
+            }
             match *ty {
                 gl::SAMPLER_2D | gl::SAMPLER_2D_SHADOW => {
                     let (texture, sampler) = match n {
@@ -125,9 +161,21 @@ impl Program {
                     g.uniform_matrix_4_f32_slice(at, false, &m.to_cols_array());
                 }
                 gl::FLOAT_VEC4 if n == "entityColor" => g.uniform_4_f32(at, 0., 0., 0., 0.),
+                gl::INT_VEC3 if matches!(n, "cameraPositionInt" | "previousCameraPositionInt") => {
+                    let pos = if n == "cameraPositionInt" {
+                        c.eye
+                    } else {
+                        prev.eye
+                    };
+                    let v = pos.floor().as_ivec3();
+                    g.uniform_3_i32(at, v.x, v.y, v.z);
+                }
                 gl::FLOAT_VEC3 => {
                     let v = match n {
-                        "cameraPosition" | "labEye" => c.eye,
+                        "cameraPositionFract" => c.eye - c.eye.floor(),
+                        "previousCameraPositionFract" => prev.eye - prev.eye.floor(),
+                        "playerLookVector" => c.view.inverse().transform_vector3(Vec3::NEG_Z),
+                        "cameraPosition" | "eyePosition" | "vescrylEye" => c.eye,
                         "previousCameraPosition" => prev.eye,
                         "skyColor" => c.climate.sky,
                         "fogColor" => c.climate.fog,
@@ -146,6 +194,10 @@ impl Program {
                 }
                 gl::INT | gl::BOOL => {
                     let v = match n {
+                        "isElytraFlying" => c.flying as i32,
+                        "framemod2" => c.frame % 2,
+                        "framemod4" => c.frame % 4,
+                        "framemod600" => c.frame % 600,
                         "worldTime" => c.climate.ticks,
                         "frameCounter" => c.frame,
                         "renderStage" => 1,
@@ -164,15 +216,17 @@ impl Program {
                 }
                 gl::FLOAT => {
                     let v = match n {
+                        "eyeAltitude" => c.eye.y,
+                        "isEyeInCave" => 1. - c.climate.open_sky,
                         "near" => 0.05,
                         "far" => 160.,
                         "frameTimeCounter" => c.seconds,
                         "frameTimeSmooth" => c.smooth,
                         "framemod8" => (c.frame % 8) as f32,
                         "cloudHeight" => c.climate.cloud_height,
-                        "viewWidth" => 1920.,
-                        "viewHeight" => 1080.,
-                        "aspectRatio" => 1920. / 1080.,
+                        "viewWidth" => c.size.0 as f32,
+                        "viewHeight" => c.size.1 as f32,
+                        "aspectRatio" => c.size.0 as f32 / c.size.1 as f32,
                         "eyeBrightnessM" => c.climate.exposure,
                         "eyeBrightnessM2" => c.climate.open_sky,
                         "inRainy" => c.climate.weather.y,
