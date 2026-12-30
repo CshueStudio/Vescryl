@@ -1,0 +1,43 @@
+#version 450 core
+layout(local_size_x=64) in;
+struct Cmd {uvec4 draw; uvec4 extra;}; // baseInstance followed by world-space section center
+layout(std430,binding=0) buffer Commands {Cmd cmd[];};
+layout(std430,binding=1) readonly buffer Tiles {float z[];};
+layout(std430,binding=2) buffer Stats {uint tested,frustum,occluded,kept;};
+layout(location=0) uniform mat4 vp;
+layout(location=4) uniform vec3 eye;
+layout(location=5) uniform int startIndex;
+layout(location=6) uniform int n;
+layout(location=7) uniform int depthTest;
+void main(){
+    int j=int(gl_GlobalInvocationID.x);
+    if(j>=n)return;
+    int id=startIndex+j;
+    vec3 center=uintBitsToFloat(cmd[id].extra.yzw)-eye;
+    vec3 lo=vec3(1e20),hi=-lo;
+    float minW=1e20;
+    // 16^3 sections padded for block model overhang, waving and subpixel jitter.
+    for(int k=0;k<8;++k){
+        vec3 p=center+mix(vec3(-10.),vec3(10.),bvec3((k&1)!=0,(k&2)!=0,(k&4)!=0));
+        vec4 clip=vp*vec4(p,1.);
+        minW=min(minW,clip.w);
+        vec3 ndc=clip.xyz/max(clip.w,0.00001);
+        lo=min(lo,ndc); hi=max(hi,ndc);
+    }
+    atomicAdd(tested,1);
+    if(minW<=0.05){atomicAdd(kept,1);return;}
+    if(any(lessThan(hi,vec3(-1.008)))||any(greaterThan(lo,vec3(1.008)))){
+        cmd[id].draw.y=0;atomicAdd(frustum,1);return;
+    }
+    if(depthTest!=0){
+        ivec2 a=clamp(ivec2(floor((lo.xy+1.)*vec2(120,67.5)-0.375)),ivec2(0),ivec2(239,134));
+        ivec2 b=clamp(ivec2(floor((hi.xy+1.)*vec2(120,67.5)+0.375)),ivec2(0),ivec2(239,134));
+        float nearest=lo.z*0.5+0.5-0.000004;
+        bool hidden=(b.x-a.x+1)*(b.y-a.y+1)<=2048;
+        for(int y=a.y;hidden&&y<=b.y;++y)
+            for(int x=a.x;x<=b.x;++x)
+                if(z[y*240+x]>=nearest){hidden=false;break;}
+        if(hidden){cmd[id].draw.y=0;atomicAdd(occluded,1);return;}
+    }
+    atomicAdd(kept,1);
+}

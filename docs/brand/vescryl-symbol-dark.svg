@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Vescryl Prism</title>
+  <g id="prism">
+    <path fill="#72F3D4" d="M128 12L217 63.38L157 98.02Q136 83 128 46Q120 83 99 98.02L39 63.38Z"/>
+    <path fill="#55BFFF" d="M28 83L79 112.44Q66 119 44 124C94 134 116 158 116 194V236.43L28 185.62Z"/>
+    <path fill="#A294FF" d="M228 83L177 112.44Q190 119 212 124C162 134 140 158 140 194V236.43L228 185.62Z"/>
+  </g>
+</svg>

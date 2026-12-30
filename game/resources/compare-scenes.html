@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Complementary HIGH 비행 장면 비교</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.55 var(--font-sans,system-ui,sans-serif);background:var(--background,#fff);color:var(--foreground,#161d26);word-break:keep-all}
+nav,.control,.label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+nav{margin-bottom:10px}
+button{font:inherit;line-height:1.4;padding:6px 10px;color:inherit;border-radius:var(--radius,9px);background:transparent;border:1px solid var(--border,#d2d9e1);cursor:pointer}
+button[aria-pressed=true]{background:var(--primary,#17202a);color:var(--primary-foreground,#fff);border-color:transparent}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ring,#5a9dbd)}
+#zoom{margin-left:auto}
+#view{position:relative;overflow:hidden;aspect-ratio:16/9;background:#111;border-radius:var(--radius,9px);touch-action:pan-y;cursor:ew-resize;--line:50%}
+.scene,.scene img,.left{position:absolute;inset:0;width:100%;height:100%}
+img{display:block;pointer-events:none;-webkit-user-drag:none;user-select:none}
+.left{clip-path:inset(0 calc(100% - var(--line)) 0 0)}
+#view.big img{transform:scale(2);transform-origin:var(--focus,50% 50%)}
+#divider{position:absolute;top:0;height:100%;left:var(--line);width:2px;background:#fff;box-shadow:0 0 5px #1119;transform:translateX(-50%)}
+#divider:after{content:'‹  ›';white-space:pre;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#111;font-weight:bold;background:#fff;border-radius:50%;width:32px;line-height:32px;text-align:center;box-shadow:0 1px 6px #1115}
+.control{margin-top:9px;font-weight:600;font-size:13px}
+input{flex:1;min-width:66px;accent-color:var(--primary,#34556c);cursor:ew-resize}
+footer{font-size:12px;color:var(--muted-foreground,#617081);margin-top:4px}
+@media(max-width:440px){button{font-size:12px;padding:6px 8px}.control{font-size:12px}}
+</style>
+<nav aria-label="비행 시점"><!--TABS--><button type="button" id="zoom" aria-pressed="false">2배 확대</button></nav>
+<div id="view"><!--IMAGES--><div id="divider"></div></div>
+<div class="control"><span>Rust V8</span><input type="range" min="0" max="100" value="50" aria-label="두 화면을 나누는 위치"><span>Sodium + Iris</span></div>
+<footer>경계선을 움직여 같은 지점을 비교하세요. <span id="delta"></span></footer>
+<script>
+const view=document.getElementById('view'),range=document.querySelector('input'),zoom=document.getElementById('zoom');
+const tabs=[...document.querySelectorAll('button[data-index]')],scenes=[...document.querySelectorAll('.scene')];
+function select(index){
+ tabs.forEach((tab,i)=>{tab.setAttribute('aria-pressed',String(index===i));scenes[i].hidden=index!==i});
+ document.getElementById('delta').textContent=tabs[index].dataset.info;
+}
+function position(){view.style.setProperty('--line',range.value+'%')}
+range.oninput=position;
+function drag(e){
+ const box=view.getBoundingClientRect();
+ range.value=(e.clientX-box.left)*100/box.width;
+ position();
+}
+view.onpointerdown=e=>{view.setPointerCapture(e.pointerId);drag(e)};
+view.onpointermove=e=>{if(view.hasPointerCapture(e.pointerId))drag(e)};
+zoom.onclick=()=>zoom.setAttribute('aria-pressed',String(view.classList.toggle('big')));
+tabs.forEach((t,i)=>t.onclick=()=>select(i));
+select(0);
+</script></html>

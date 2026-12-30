@@ -1,0 +1,11 @@
+/target/
+/build/
+__pycache__/
+hs_err_pid*
+/shader/target/
+/results/
+/game/results*/
+.env
+.env.*
+*.jfr
+*.jar
