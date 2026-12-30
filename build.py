@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: MPL-2.0
 """Build the client mods on Linux x86-64 using JDK 25 and Rust."""
 
-from concurrent.futures import ThreadPoolExecutor
-from hashlib import sha256
-from pathlib import Path
 import json
 import os
 import shutil
 import subprocess
 import tomllib
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)

@@ -40,7 +40,7 @@ impl Queue {
             count: count as i32,
             overlay,
         });
-        for q in src.chunks_exact(144) {
+        for q in src.as_chunks::<144>().0 {
             let f = |i: usize| f32::from_bits(word(&q[i * 4..]));
             let pos = |i| Vec3::new(f(i), f(i + 1), f(i + 2));
             let uv = |i: usize| Vec2::new(f(i + 4), f(i + 5));
@@ -49,7 +49,7 @@ impl Queue {
             let tangent =
                 (((pos(9) - pos(0)) * b.y - (pos(18) - pos(0)) * a.y) * sign).normalize_or_zero();
             let mid = (uv(0) + uv(9) + uv(18) + uv(27)) * 0.25;
-            for v in q.chunks_exact(36) {
+            for v in q.as_chunks::<36>().0 {
                 self.vertices.extend([
                     word(v),
                     word(&v[4..]),
@@ -133,11 +133,11 @@ impl Models {
         g: &Context,
         p: &programs::Program,
         t: &Textures,
-        c: &inputs::Camera,
-        prev: &inputs::Camera,
+        cameras: (&inputs::Camera, &inputs::Camera),
         kind: usize,
         check: bool,
     ) -> Res<()> {
+        let (c, prev) = cameras;
         let shadow = kind == 3;
         if !self.data.batches.iter().any(|b| shadow || b.kind == kind) {
             return Ok(());

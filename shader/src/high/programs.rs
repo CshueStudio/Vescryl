@@ -158,7 +158,6 @@ pub unsafe fn load(g: &Context, dir: &Path) -> Res<Vec<Program>> {
                 .collect::<Result<_, _>>()?
         };
         let id = link(g, &vs, &fs).map_err(|msg| format!("{name} {msg}"))?;
-        if ssr {}
         let mut uniforms = Vec::new();
         for i in 0..g.get_active_uniforms(id) {
             let u = g.get_active_uniform(id, i).unwrap();

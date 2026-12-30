@@ -266,12 +266,13 @@ impl Gpu {
         &self,
         g: &Context,
         vp: Mat4,
-        eye: Vec3,
+        camera: &inputs::Camera,
         start: usize,
         n: usize,
         depth: bool,
-        size: (i32, i32),
     ) {
+        let eye = camera.eye;
+        let size = camera.size;
         if n == 0 {
             return;
         }
@@ -295,7 +296,7 @@ impl Gpu {
         prev: &inputs::Camera,
     ) -> Res<usize> {
         let vp = c.proj * c.view;
-        self.filter(g, vp, c.eye, 0, self.commands[NEAR].len(), false, c.size);
+        self.filter(g, vp, c, 0, self.commands[NEAR].len(), false);
         p.use_for(g, t, c, prev)?;
         let near = self.draw(g, NEAR);
         // Reduce the current frame's near depth before touching the far batch.
@@ -313,11 +314,10 @@ impl Gpu {
         self.filter(
             g,
             vp,
-            c.eye,
+            c,
             self.first[FAR],
             self.commands[FAR].len() + self.commands[WATER].len(),
             true,
-            c.size,
         );
         // Compute used texture unit 15 only. Programs retain their uniforms.
         if p.uniforms

@@ -9,9 +9,9 @@ import java.util.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.chunk.*;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.data.AtlasIds;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -235,7 +235,7 @@ public final class High {
     var mc = Minecraft.getInstance();
     var main = gr.mainRenderTarget();
     var cs = gr.gameRenderState().levelRenderState.cameraRenderState;
-    var atlas = mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTexture();
+    var atlas = mc.getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTexture();
     if (!cs.viewRotationMatrix.isFinite()
         || !cs.projectionMatrix.isFinite()
         || Math.abs(cs.projectionMatrix.m11()) < 0.001f) {

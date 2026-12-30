@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: MPL-2.0
 """Preprocess the locally installed shader pack for the OpenGL backend."""
 
+import hashlib
+import io
+import re
+import subprocess
+import zipfile
 from pathlib import Path
-import hashlib, io, re, subprocess, zipfile
 
 PACK = Path("shaderpacks/vescryl/ComplementaryReimagined_r5.10.1.zip")
 CACHE = Path("config/vescryl/shaders")
@@ -46,7 +50,9 @@ DEFINES = """
 
 def cpp(text):
     cmd = ["/usr/bin/cpp", "-P", "-C", "-nostdinc", "-undef", "-x", "c", "-"]
-    result = subprocess.run(cmd, input=DEFINES + text, text=True, capture_output=True)
+    result = subprocess.run(
+        cmd, input=DEFINES + text, text=True, capture_output=True, check=False
+    )
     if result.returncode:
         raise ValueError(result.stderr[:1000])
     return result.stdout

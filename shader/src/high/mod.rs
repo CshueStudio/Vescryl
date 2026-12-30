@@ -158,7 +158,7 @@ impl High {
                 0 => {
                     g.enable(gl::DEPTH_TEST);
                     gpu.shadow(g, t, p, &c, &prev, check)?;
-                    self.models.draw(g, p, t, &c, &prev, 3, check)?;
+                    self.models.draw(g, p, t, (&c, &prev), 3, check)?;
                     t.copy_depth(g, true);
                     gpu.liquids(g, true);
                     g.disable(gl::DEPTH_TEST);
@@ -186,7 +186,7 @@ impl High {
                     g.disable(gl::CULL_FACE);
                     for k in [0, 2] {
                         self.models
-                            .draw(g, &self.stages[12 + k], t, &c, &prev, k, check)?;
+                            .draw(g, &self.stages[12 + k], t, (&c, &prev), k, check)?;
                     }
 
                     t.bind(g, &[t.front[0]], Some(t.depth[0]), t.full, check)?;
@@ -221,7 +221,7 @@ impl High {
                     gpu.liquids(g, false);
                     g.disable(gl::CULL_FACE);
                     self.models
-                        .draw(g, &self.stages[13], t, &c, &prev, 1, check)?;
+                        .draw(g, &self.stages[13], t, (&c, &prev), 1, check)?;
                     g.disable(gl::BLEND);
                     g.disable(gl::DEPTH_TEST);
                     g.disable(gl::CULL_FACE);
