@@ -33,12 +33,34 @@ jobs:
           rustup update stable --no-self-update
           rustup default stable
           rustup target add x86_64-pc-windows-gnu
+          # Older MinGW linkers can emit invalid HIGHLOW relocations for Rust TLS.
+          linker="$RUNNER_TEMP/vescryl-link"
+          mkdir -p "$linker"
+          ln -s "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" "$linker/ld.lld"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS=-Clink-arg=-B$linker -Clink-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
       - name: 로더별 JAR 생성
         run: |
           cmp README.md docs/README.md
           python3 build.py
           cd dist
           sha256sum --check SHA256SUMS
+      - name: Windows x64 DLL 재배치 정보 확인
+        run: |
+          for dll in target/x86_64-pc-windows-gnu/release/vescryl_core.dll shader/target/x86_64-pc-windows-gnu/release/vescryl_shader.dll; do
+            x86_64-w64-mingw32-objdump -p "$dll" > "$RUNNER_TEMP/vescryl-pe.txt"
+            if grep -q HIGHLOW "$RUNNER_TEMP/vescryl-pe.txt"; then
+              echo "::error::$dll contains 32-bit base relocations"
+              exit 1
+            fi
+          done
+      - name: 수동 빌드 결과 보관
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: vescryl-clients
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
       - name: GitHub Releases에 게시
         if: github.ref_type == 'tag'
         env:
