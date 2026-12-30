@@ -28,8 +28,8 @@ pub struct Textures {
     pub atlas: gl::Sampler,
     all: Vec<Tex>,
 }
-unsafe fn picture(g: &Context, file: &str) -> Res<Tex> {
-    let decoder = png::Decoder::new(std::fs::File::open(file).map_err(|e| e.to_string())?);
+unsafe fn picture(g: &Context, bytes: &[u8]) -> Res<Tex> {
+    let decoder = png::Decoder::new(bytes);
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
     let mut pixels = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut pixels).map_err(|e| e.to_string())?;
@@ -54,7 +54,7 @@ unsafe fn picture(g: &Context, file: &str) -> Res<Tex> {
     Ok(tex)
 }
 impl Textures {
-    pub unsafe fn new(g: &Context, full: (i32, i32)) -> Res<Self> {
+    pub unsafe fn new(g: &Context, full: (i32, i32), images: &[Vec<u8>; 2]) -> Res<Self> {
         let fb = g.create_framebuffer()?;
         g.bind_framebuffer(gl::FRAMEBUFFER, Some(fb));
         let mut all = vec![];
@@ -137,8 +137,8 @@ impl Textures {
             gl::TEXTURE_MIN_FILTER,
             gl::NEAREST_MIPMAP_LINEAR as i32,
         );
-        let noise = picture(g, "config/vescryl/shaders/noise.png")?;
-        let cloud = picture(g, "config/vescryl/shaders/cloud-water.png")?;
+        let noise = picture(g, &images[0])?;
+        let cloud = picture(g, &images[1])?;
         all.extend([noise, cloud]);
         crate::check(g)?;
         Ok(Self {

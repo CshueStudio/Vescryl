@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Scene extension for live Overworld skies. The light view uses the same
+// Camera environment across all vanilla dimensions. The light view uses the same
 // transformed solar phase and axial tilt as the pinned Complementary programs.
 use super::Res;
 use glam::Vec3;
@@ -24,74 +24,81 @@ pub struct Climate {
     pub vision: f32,
     pub cloud_height: f32,
     pub day: i32,
+    pub nether: [f32; 5],
+    pub flash: f32,
+    pub flash_world: Vec3,
+    pub overworld: bool,
+    pub invisible: bool,
 }
 impl Climate {
     pub fn read(bytes: &[u8]) -> Res<Self> {
-        if bytes.len() < 256 {
+        if bytes.len() < super::SCENE_HEADER {
             return Err("truncated scene header".into());
         }
         let int = |k: usize| i32::from_ne_bytes(bytes[k..k + 4].try_into().unwrap());
         let val = |k| f32::from_bits(int(k) as u32);
         let sky = Vec3::new(val(184), val(188), val(192));
-        let mut c = Self {
+        let packed = int(212);
+        let c = Self {
             phase: val(164),
             rain: val(168),
             factor: val(172),
             wet: val(176),
             ticks: int(180),
             sky,
-            fog: sky.lerp(Vec3::splat(sky.max_element()), 0.45),
-            brightness: 0.5,
-            light: [0, 240],
-            moon: 0,
-            medium: 0,
-            exposure: 1.,
-            open_sky: 1.,
-            weather: Vec3::Y,
-            pale: 0.,
-            sulfur: 0.,
-            vision: 0.,
-            cloud_height: 192.,
-            day: 0,
+            fog: Vec3::new(val(196), val(200), val(204)),
+            brightness: val(208),
+            light: [packed & 255, (packed >> 8) & 255],
+            moon: (packed >> 16) & 255,
+            medium: (packed >> 24) & 255,
+            exposure: val(216),
+            open_sky: val(220),
+            weather: Vec3::new(val(224), val(228), val(232)),
+            pale: val(236),
+            sulfur: val(240),
+            vision: val(244),
+            cloud_height: val(248),
+            day: int(252),
+            nether: std::array::from_fn(|i| val(256 + 4 * i)),
+            flash: val(276),
+            // The client orients the flash quad by rotating the +Y celestial axis.
+            flash_world: glam::Quat::from_rotation_y((180. - val(284)).to_radians())
+                * glam::Quat::from_rotation_x((-90. - val(280)).to_radians())
+                * (100. * Vec3::Y),
+            overworld: int(288) != 0,
+            invisible: int(292) != 0,
         };
-        {
-            c.fog = Vec3::new(val(196), val(200), val(204));
-            c.brightness = val(208);
-            let packed = int(212);
-            c.light = [packed & 255, (packed >> 8) & 255];
-            c.moon = (packed >> 16) & 255;
-            c.medium = (packed >> 24) & 255;
-            c.exposure = val(216);
-            c.open_sky = val(220);
-            c.weather = Vec3::new(val(224), val(228), val(232));
-            c.pale = val(236);
-            c.sulfur = val(240);
-            c.vision = val(244);
-            c.cloud_height = val(248);
-            c.day = int(252);
-            if !c.cloud_height.is_finite() {
-                return Err("non-finite cloud height".into());
-            }
-            if !c.brightness.is_finite()
-                || !c.fog.is_finite()
-                || c.moon > 7
-                || c.medium > 3
-                || c.light.iter().any(|v| *v > 240 || v % 16 != 0)
-                || ![
-                    c.exposure,
-                    c.open_sky,
-                    c.weather.x,
-                    c.weather.y,
-                    c.weather.z,
-                    c.pale,
-                    c.sulfur,
-                    c.vision,
-                ]
+        if !c.flash_world.is_finite()
+            || !c
+                .nether
                 .iter()
-                .all(|x| (0.0..=1.0).contains(x))
-            {
-                return Err("invalid camera environment".into());
-            }
+                .chain([&c.flash])
+                .all(|v| (0.0..=1.0).contains(v))
+        {
+            return Err("invalid dimension environment".into());
+        }
+        if !c.cloud_height.is_finite() {
+            return Err("non-finite cloud height".into());
+        }
+        if !c.brightness.is_finite()
+            || !c.fog.is_finite()
+            || c.moon > 7
+            || c.medium > 3
+            || c.light.iter().any(|v| *v > 240 || v % 16 != 0)
+            || ![
+                c.exposure,
+                c.open_sky,
+                c.weather.x,
+                c.weather.y,
+                c.weather.z,
+                c.pale,
+                c.sulfur,
+                c.vision,
+            ]
+            .iter()
+            .all(|x| (0.0..=1.0).contains(x))
+        {
+            return Err("invalid camera environment".into());
         }
         if ![c.phase, c.rain, c.factor, c.wet]
             .iter()
@@ -104,6 +111,9 @@ impl Climate {
         Ok(c)
     }
     pub fn direction(self, tilt: Vec3) -> Vec3 {
+        if !self.overworld {
+            return tilt;
+        }
         let p = (self.phase - 1. / 30.).rem_euclid(1.);
         let day = p < 13. / 30.;
         let local = if day {

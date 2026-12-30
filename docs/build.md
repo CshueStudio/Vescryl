@@ -13,9 +13,9 @@ cd dist
 sha256sum --check SHA256SUMS
 ```
 
-`build.py`는 `dependencies.lock`에 기록된 외부 파일을 `build/deps`에 내려받고 SHA-256을 확인합니다. Minecraft 클라이언트와 외부 모드는 컴파일에만 사용합니다. 두 Rust 라이브러리는 각 패키지의 `Cargo.lock`에 고정된 의존성으로 빌드합니다.
+`build.py`는 `dependencies.lock`에 기록된 외부 파일을 `build/deps`에 내려받고 SHA-256을 확인합니다. Minecraft 클라이언트와 외부 모드는 컴파일에만 사용합니다. 지형 처리와 셰이더 렌더링을 담당하는 두 Rust 라이브러리는 각각 Linux x86-64용 `.so`와 Windows x86-64용 `.dll`로 빌드합니다. 각 패키지의 `Cargo.lock`에 의존성 버전이 고정되어 있습니다.
 
-결과물은 `dist`의 로더별 JAR 세 개와 `SHA256SUMS`입니다. JAR 이름에는 로더, Minecraft 버전, Vescryl 버전이 순서대로 들어갑니다.
+결과물은 `dist`의 로더별 JAR 세 개와 `SHA256SUMS`입니다. 각 JAR에는 두 운영체제용 라이브러리 네 개가 포함됩니다. 셰이더 팩은 사용자가 따로 설치합니다. JAR 이름에는 로더, Minecraft 버전, Vescryl 버전이 순서대로 들어갑니다.
 
 ## 릴리스
 

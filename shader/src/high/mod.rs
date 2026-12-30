@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Fixed-profile Overworld compatibility layer for the pinned unmodified pack.
+//! Complementary Reimagined High renderer.
+mod platform;
 mod programs;
 use glow::{self as gl, Context, HasContext};
-use std::path::Path;
+const SCENE_HEADER: usize = 304;
 type Res<T> = Result<T, String>;
 
-unsafe fn context() -> Res<(Context, libloading::Library)> {
-    let lib = libloading::Library::new("libGL.so.1").map_err(|e| e.to_string())?;
-    let g = Context::from_loader_function_cstr(|s| {
-        lib.get::<*const std::ffi::c_void>(s.to_bytes_with_nul())
-            .map(|p| *p)
-            .unwrap_or(std::ptr::null())
-    });
-    Ok((g, lib))
-}
 mod climate;
 mod gpu;
 mod guard;
@@ -28,11 +20,12 @@ use targets::{Textures, SHADOW};
 
 struct High {
     g: Context,
-    _lib: libloading::Library,
+    _driver: platform::Driver,
     clip: Clip,
     empty: gl::VertexArray,
     stages: Vec<programs::Program>,
     textures: Textures,
+    images: [Vec<u8>; 2],
     index: gl::Buffer,
     models: models::Models,
     gpu: gpu::Gpu,
@@ -61,40 +54,35 @@ unsafe fn screen(g: &Context, vao: gl::VertexArray) {
     g.draw_arrays(gl::TRIANGLES, 0, 3);
 }
 impl High {
-    unsafe fn new(full: (i32, i32)) -> Res<Self> {
-        let (g, lib) = context()?;
-        let clip = *lib
-            .get::<Clip>(b"glClipControl")
-            .map_err(|e| e.to_string())?;
+    unsafe fn new(full: (i32, i32), bytes: &[u8]) -> Res<Self> {
+        let (g, driver) = platform::Driver::current()?;
+        let clip = std::mem::transmute::<*const std::ffi::c_void, Clip>(
+            driver.required(c"glClipControl")?,
+        );
         let guard = Restore::save(&g, clip);
-        let stages = programs::load(&g, Path::new("config/vescryl/shaders"))?;
+        let mut sources = programs::Sources(bytes);
+        let images = [sources.take()?.to_vec(), sources.take()?.to_vec()];
+        let stages = programs::load(&g, &mut sources)?;
         let empty = g.create_vertex_array()?;
         let entities = programs::link(&g, ENTITY_VS, ENTITY_FS)?;
-        let textures = Textures::new(&g, full)?;
+        let textures = Textures::new(&g, full, &images)?;
         let index = mesh::index(&g, empty)?;
         let models = models::Models::new(&g, index)?;
-        let rotation = std::fs::read_to_string("config/vescryl/shaders/rotation")
-            .unwrap_or_else(|_| "0".into())
-            .trim()
-            .parse::<f32>()
-            .map_err(|_| "invalid rotation")?
-            .to_radians();
-        let sun = glam::Vec3::new(0., rotation.cos(), -rotation.sin());
-        if stages.len() != 15 {
-            return Err("Incomplete shader pack".into());
-        }
-        let gpu = gpu::Gpu::new(&g, &lib, index)?;
+        // The supported High profile uses a zero-degree sunPathRotation in all three worlds.
+        let sun = glam::Vec3::Y;
+        let gpu = gpu::Gpu::new(&g, &driver, index)?;
         drop(guard);
         crate::check(&g)?;
         let now = Instant::now();
         Ok(Self {
             g,
-            _lib: lib,
+            _driver: driver,
             clip,
             empty,
             entities,
             stages,
             textures,
+            images,
             index,
             models,
             gpu,
@@ -130,7 +118,7 @@ impl High {
             self.sun,
         )?;
         if t.full != c.size {
-            let resized = Textures::new(g, c.size)?;
+            let resized = Textures::new(g, c.size, &self.images)?;
             std::mem::replace(t, resized).delete(g);
             self.previous = None;
             self.clear_aux = false;
@@ -138,7 +126,7 @@ impl High {
         let check = self.previous.is_none();
         let bindings = gpu::Bindings::save(g);
         let gpu = &mut self.gpu;
-        gpu.update(g, &data[256..], &c)?;
+        gpu.update(g, &data[SCENE_HEADER..], &c)?;
         let prev = self.previous.unwrap_or(c);
         self.models.update(g);
         if check {
@@ -285,6 +273,32 @@ impl High {
 }
 thread_local! {static WORLD:RefCell<Option<High>>=const{RefCell::new(None)};}
 #[no_mangle]
+unsafe extern "system" fn Java_vescryl_High_start(
+    env: *mut JNIEnv,
+    _: jclass,
+    buffer: jobject,
+    width: i32,
+    height: i32,
+) -> i32 {
+    let result = std::panic::catch_unwind(|| {
+        WORLD.with_borrow_mut(|slot| -> Res<()> {
+            if slot.is_some() || !(16..=8192).contains(&width) || !(16..=8192).contains(&height) {
+                return Err("Invalid shader initialization".into());
+            }
+            *slot = Some(High::new((width, height), mesh::bytes(env, buffer)?)?);
+            Ok(())
+        })
+    });
+    match result {
+        Ok(Ok(())) => 0,
+        Ok(Err(e)) => {
+            eprintln!("[Vescryl] Shader initialization failed: {e}");
+            -1
+        }
+        Err(_) => -1,
+    }
+}
+#[no_mangle]
 unsafe extern "system" fn Java_vescryl_High_render(
     env: *mut JNIEnv,
     _: jclass,
@@ -300,12 +314,9 @@ unsafe extern "system" fn Java_vescryl_High_render(
                 return Err("section count".into());
             }
             let data = mesh::bytes(env, buf)?
-                .get(..256 + 8 * count as usize)
+                .get(..SCENE_HEADER + 8 * count as usize)
                 .ok_or("scene data")?;
-            if slot.is_none() {
-                *slot = Some(High::new(inputs::size(data)?)?);
-            }
-            slot.as_mut().unwrap().draw(
+            slot.as_mut().ok_or("Renderer not initialized")?.draw(
                 data,
                 crate::texture(color)?,
                 crate::texture(depth)?,

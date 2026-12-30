@@ -13,18 +13,26 @@
 
 ## 셰이더 켜기
 
-Vescryl 1.0.1의 셰이더 기능은 **Linux x86-64, OpenGL 4.5 이상, 오버월드**에서 Complementary Reimagined r5.10.1의 High 프리셋을 지원합니다. Windows, 다른 차원 및 다른 셰이더 팩에는 이 기능이 적용되지 않습니다.
+Vescryl 1.0.2는 **Windows x86-64와 Linux x86-64**에서 OpenGL 4.5 이상을 사용합니다. 지원하는 셰이더 팩은 **Complementary Reimagined r5.10.1**이며 High 프리셋을 적용합니다.
 
-1. 그래픽 백엔드를 OpenGL로 선택하고 게임을 종료합니다.
-2. 시스템에 `/usr/bin/python3`와 `/usr/bin/cpp`가 있는지 확인합니다. Ubuntu에서는 `sudo apt install python3 cpp`로 설치할 수 있습니다.
-3. [Complementary Reimagined r5.10.1](https://modrinth.com/shader/complementary-reimagined/version/fokAwHpM)을 받습니다.
-4. 게임 폴더 안에 `shaderpacks/vescryl` 폴더를 만듭니다. ZIP의 이름과 내용을 바꾸지 말고 아래 경로에 넣습니다.
+1. 게임의 그래픽 백엔드를 OpenGL로 선택한 뒤 게임을 종료합니다.
+2. [Complementary Reimagined r5.10.1](https://modrinth.com/shader/complementary-reimagined/version/fokAwHpM)을 받습니다.
+3. 해당 프로필의 게임 폴더에서 `shaderpacks` 안에 `vescryl` 폴더를 만듭니다.
+4. ZIP 이름을 유지하고 압축을 풀지 않은 채 다음 경로에 넣습니다.
 
 ```text
 shaderpacks/vescryl/ComplementaryReimagined_r5.10.1.zip
 ```
 
-게임을 다시 실행하고 오버월드에 들어가면 Vescryl이 ZIP의 체크섬을 확인한 뒤 셰이더를 준비합니다. 이 과정에서 `config/vescryl/shaders`에 중간 파일을 생성합니다. 첫 화면이 나타나기까지 시간이 걸릴 수 있습니다.
+게임을 다시 실행하고 월드에 들어가면 Vescryl이 ZIP의 체크섬을 확인하고 셰이더를 준비합니다. 파일을 처음 읽거나 차원을 이동하는 동안 셰이더 컴파일에 시간이 걸릴 수 있습니다. Python과 외부 전처리기는 필요하지 않습니다.
+
+| 차원 | 셰이더 폴더 | 반영되는 환경 정보 |
+| --- | --- | --- |
+| 오버월드 | `world0` | 시간대, 날씨, 하늘과 안개의 색 |
+| 네더 | `world-1` | 네더 황무지, 진홍빛 숲, 뒤틀린 숲, 영혼 모래 골짜기, 현무암 삼각주의 색 변화 |
+| 엔드 | `world1` | 엔드 하늘과 섬광의 밝기 및 방향 |
+
+차원마다 팩을 따로 설치할 필요는 없습니다. 다른 모드가 추가한 차원에서는 게임의 기본 렌더링을 사용합니다.
 
 셰이더를 끄려면 게임을 종료하고 ZIP을 `shaderpacks/vescryl` 밖으로 옮긴 뒤 다시 실행하세요.
 
@@ -34,7 +42,7 @@ shaderpacks/vescryl/ComplementaryReimagined_r5.10.1.zip
 | --- | --- |
 | 게임이 시작되지 않음 | Minecraft와 로더의 버전, 중복 설치된 JAR, 렌더링 모드 간 충돌을 확인합니다. |
 | Fabric에서 Indigo를 찾을 수 없음 | 해당 프로필의 `mods`에 지정된 버전의 Fabric API를 설치합니다. |
-| 셰이더가 적용되지 않음 | 운영체제와 OpenGL 버전, ZIP의 경로와 버전, Python과 cpp 설치 여부를 확인합니다. 런처의 작업 디렉터리는 게임 폴더와 같아야 합니다. |
-| 셰이더가 플레이 중 꺼짐 | 렌더 거리를 줄이고 게임을 다시 시작합니다. 셰이더 초기화 또는 렌더링에 실패하면 해당 세션에서 기본 화면으로 돌아갑니다. |
+| 셰이더가 적용되지 않음 | OpenGL 버전과 ZIP 경로를 확인합니다. 파일 이름 뒤에 `(1)`이 붙었거나 확장자가 `.zip.zip`인지도 확인하세요. |
+| 셰이더가 플레이 중 꺼짐 | 렌더 거리를 줄이고 게임을 다시 시작합니다. 특정 차원의 셰이더에 문제가 생기면 해당 차원에서 기본 렌더링으로 돌아갑니다. 다른 지원 차원에서는 셰이더를 계속 사용할 수 있습니다. |
 
 문제가 계속되면 [이슈](https://github.com/CshueStudio/Vescryl/issues)에 운영체제, 그래픽카드, 로더 버전과 재현 순서를 알려 주세요. 로그를 첨부할 때는 계정 정보와 서버 주소를 가려 주세요.

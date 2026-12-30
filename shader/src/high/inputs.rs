@@ -84,15 +84,10 @@ impl Program {
             let at = Some(loc);
             let n = name.as_str();
             // Some drivers retain unused pack uniforms. Preserve the defaults for
-            // Nether biomes and auxiliary material maps in the Overworld.
+            // auxiliary material maps and unused effects.
             if matches!(
                 n,
                 "heavyFog"
-                    | "inBasaltDeltas"
-                    | "inCrimsonForest"
-                    | "inNetherWastes"
-                    | "inSoulValley"
-                    | "inWarpedForest"
                     | "normals"
                     | "specular"
                     | "starter"
@@ -177,6 +172,7 @@ impl Program {
                         "playerLookVector" => c.view.inverse().transform_vector3(Vec3::NEG_Z),
                         "cameraPosition" | "eyePosition" | "vescrylEye" => c.eye,
                         "previousCameraPosition" => prev.eye,
+                        "endFlashPosition" => c.view.transform_vector3(c.climate.flash_world),
                         "skyColor" => c.climate.sky,
                         "fogColor" => c.climate.fog,
                         "relativeEyePosition" => Vec3::new(0., 1.62, 0.),
@@ -194,6 +190,7 @@ impl Program {
                 }
                 gl::INT | gl::BOOL => {
                     let v = match n {
+                        "is_invisible" => c.climate.invisible as i32,
                         "isElytraFlying" => c.flying as i32,
                         "framemod2" => c.frame % 2,
                         "framemod4" => c.frame % 4,
@@ -216,6 +213,12 @@ impl Program {
                 }
                 gl::FLOAT => {
                     let v = match n {
+                        "inNetherWastes" => c.climate.nether[0],
+                        "inCrimsonForest" => c.climate.nether[1],
+                        "inWarpedForest" => c.climate.nether[2],
+                        "inSoulValley" => c.climate.nether[3],
+                        "inBasaltDeltas" => c.climate.nether[4],
+                        "endFlashIntensityM" => c.climate.flash,
                         "eyeAltitude" => c.eye.y,
                         "isEyeInCave" => 1. - c.climate.open_sky,
                         "near" => 0.05,

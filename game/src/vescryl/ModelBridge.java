@@ -4,9 +4,7 @@ package vescryl;
 import com.mojang.blaze3d.vertex.*;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.backend.opengl.GlTexture;
-import java.io.*;
 import java.nio.*;
-import java.nio.file.*;
 import java.util.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
@@ -39,9 +37,9 @@ public final class ModelBridge {
 
   private static int texture, id, kind;
 
-  static void load() throws IOException {
+  static void load(List<String> entities) {
     storage = new ByteBufferBuilder(65536);
-    for (String line : Files.readAllLines(Path.of("config/vescryl/shaders/entities"))) {
+    for (String line : entities) {
       if (!line.startsWith("entity.") || !line.contains("=")) continue;
       String[] fields = line.split("=", 2);
       for (String key : fields[1].split("\\s+"))

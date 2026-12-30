@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.chunk.*;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.data.AtlasIds;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -22,8 +23,13 @@ public final class High {
   private static boolean initialized, available, loaded;
   private static java.lang.ref.WeakReference<Object> world =
       new java.lang.ref.WeakReference<>(null);
+  private static ShaderPack pack;
+  private static final Set<String> failed = new HashSet<>();
+  private static String current;
+  // Native scene header includes dimension-specific values at offsets 256..295.
+  private static final int HEADER = 304;
   private static short[] ids;
-  private static final ByteBuffer scene = direct(256 + 8 * 16384);
+  private static final ByteBuffer scene = direct(HEADER + 8 * 16384);
   private static final ThreadLocal<ByteBuffer> materials =
       ThreadLocal.withInitial(() -> direct(8192));
 
@@ -35,31 +41,29 @@ public final class High {
     return generation;
   }
 
-  private static boolean initialize(Minecraft mc) throws IOException, InterruptedException {
-    if (!Files.isRegularFile(Path.of("shaderpacks/vescryl/ComplementaryReimagined_r5.10.1.zip"))
-        || !Files.isSameFile(mc.gameDirectory.toPath(), Path.of("."))
-        || !System.getProperty("os.name").equals("Linux")
-        || !org.lwjgl.opengl.GL.getCapabilities().OpenGL45) return false;
-    try (var script = High.class.getResourceAsStream("/vescryl/prepare.py")) {
-      if (script == null) throw new IOException("Missing shader compiler");
-      var compiler =
-          new ProcessBuilder("/usr/bin/python3", "-I", "-")
-              .redirectError(ProcessBuilder.Redirect.INHERIT)
-              .start();
-      try (var input = compiler.getOutputStream()) {
-        script.transferTo(input);
-      }
-      if (!compiler.waitFor(45, java.util.concurrent.TimeUnit.SECONDS)) {
-        compiler.destroyForcibly();
-        throw new IOException("Shader preparation timed out");
-      }
-      if (compiler.exitValue() != 0) throw new IOException("Invalid shader pack or missing cpp");
-    }
+  private static boolean initialize(Minecraft mc)
+      throws IOException, java.security.GeneralSecurityException {
+    var file = mc.gameDirectory.toPath().resolve(ShaderPack.FILE);
+    if (!Files.isRegularFile(file) || !org.lwjgl.opengl.GL.getCapabilities().OpenGL45) return false;
+    pack =
+        new ShaderPack(
+            file,
+            Objects.toString(
+                org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VENDOR), ""));
     if (!Bridge.load("vescryl_shader")) return false;
     loaded = true;
     ids = resolveMaterials();
-    ModelBridge.load();
+    ModelBridge.load(pack.properties("entity.properties"));
     return true;
+  }
+
+  private static String profile(Level level) {
+    if (level == null) return null;
+    var dimension = level.dimension();
+    if (dimension == Level.OVERWORLD) return "world0";
+    if (dimension == Level.NETHER) return "world-1";
+    if (dimension == Level.END) return "world1";
+    return null;
   }
 
   private static void rebuild(Minecraft mc) {
@@ -73,8 +77,12 @@ public final class High {
   }
 
   private static void disable(Throwable reason) {
-    Bridge.LOG.log(System.Logger.Level.WARNING, "Shaders disabled for this session", reason);
-    available = false;
+    if (current == null) available = false;
+    else failed.add(current);
+    Bridge.LOG.log(
+        System.Logger.Level.WARNING,
+        "Shaders disabled for " + Objects.toString(current, "this session"),
+        reason);
     if (active) {
       reset();
       rebuild(Minecraft.getInstance());
@@ -83,6 +91,8 @@ public final class High {
 
   private static void reset() {
     active = false;
+    current = null;
+    ModelBridge.end();
     generation++;
     LiveScene.reset();
     if (loaded) release(generation);
@@ -91,9 +101,10 @@ public final class High {
   public static void begin(GameRenderer renderer) {
     var mc = Minecraft.getInstance();
     var target = renderer.mainRenderTarget();
+    String profile = profile(mc.level);
     boolean supported =
-        mc.level != null
-            && mc.level.dimension() == net.minecraft.world.level.Level.OVERWORLD
+        profile != null
+            && !failed.contains(profile)
             && target.getColorTexture() instanceof GlTexture
             && target.getDepthTexture() instanceof GlTexture
             && target.width >= 16
@@ -120,7 +131,18 @@ public final class High {
     if (enabled != active || world.get() != mc.level) {
       reset();
       world = new java.lang.ref.WeakReference<>(mc.level);
-      active = enabled;
+      if (enabled) {
+        current = profile;
+        try {
+          if (start(pack.prepare(profile), target.width, target.height) != 0)
+            throw new IllegalStateException("Failed to initialize " + profile);
+          active = true;
+          Bridge.LOG.log(
+              System.Logger.Level.INFO, "Complementary Reimagined High active in {0}", profile);
+        } catch (RuntimeException | LinkageError e) {
+          disable(e);
+        }
+      }
       rebuild(mc);
     }
     ModelBridge.world = active;
@@ -128,17 +150,18 @@ public final class High {
 
   public static void leave() {
     if (active) {
-      ModelBridge.end();
       reset();
       world.clear();
     }
   }
 
   static void modelError() {
+    int epoch = generation;
     Minecraft.getInstance()
         .schedule(
             () -> {
-              if (active) disable(new IllegalStateException("Unsupported model geometry"));
+              if (active && epoch == generation)
+                disable(new IllegalStateException("Unsupported model geometry"));
             });
   }
 
@@ -169,6 +192,8 @@ public final class High {
       ByteBuffer b,
       ByteBuffer c);
 
+  private static native int start(ByteBuffer pack, int width, int height);
+
   private static native int render(ByteBuffer scene, int count, int color, int depth, int atlas);
 
   private static native void release(int epoch);
@@ -178,8 +203,8 @@ public final class High {
     return p.getName(s.getValue(p));
   }
 
-  private static short[] resolveMaterials() throws IOException {
-    var rules = new MaterialRules(Files.readAllLines(Path.of("config/vescryl/shaders/blocks")));
+  private static short[] resolveMaterials() {
+    var rules = new MaterialRules(pack.properties("block.properties"));
     short[] table = new short[Block.BLOCK_STATE_REGISTRY.size()];
     var properties = new HashMap<String, String>();
     for (var state : Block.BLOCK_STATE_REGISTRY) {
@@ -218,7 +243,11 @@ public final class High {
             buf(r, ChunkSectionLayer.TRANSLUCENT))
         < 0)
       Minecraft.getInstance()
-          .schedule(() -> disable(new IllegalStateException("Invalid mesh data")));
+          .schedule(
+              () -> {
+                if (active && epoch == generation)
+                  disable(new IllegalStateException("Invalid mesh data"));
+              });
   }
 
   public static void draw(GameRenderer gr) {
@@ -259,7 +288,7 @@ public final class High {
     for (int i = 0; i < list.size(); i++) {
       var section = list.get(i);
       if (section.sectionMesh.get() instanceof CompiledSectionMesh)
-        scene.putLong(256 + 8 * n++, section.getSectionNode());
+        scene.putLong(HEADER + 8 * n++, section.getSectionNode());
     }
     int result =
         render(

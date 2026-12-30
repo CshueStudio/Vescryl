@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// OpenGL 4.5, fixed Reimagined HIGH Overworld scene. Reuse the worker
+// OpenGL 4.5, Reimagined High across vanilla dimensions. Reuse the worker
 // output, texture pack, model draws and frame graph.
 use super::*;
 use glam::{Mat4, Vec3};
@@ -78,11 +78,11 @@ pub struct Gpu {
     first: [usize; 6],
 }
 impl Gpu {
-    pub unsafe fn new(g: &Context, lib: &libloading::Library, index: gl::Buffer) -> Res<Self> {
+    pub unsafe fn new(g: &Context, driver: &platform::Driver, index: gl::Buffer) -> Res<Self> {
         let _bindings = Bindings::save(g);
-        let multi = *lib
-            .get::<MultiDraw>(b"glMultiDrawElementsIndirect")
-            .map_err(|e| e.to_string())?;
+        let multi = std::mem::transmute::<*const std::ffi::c_void, MultiDraw>(
+            driver.required(c"glMultiDrawElementsIndirect")?,
+        );
         let vao = g.create_vertex_array()?;
         let vertices = storage(g, stream::CAPACITY as i32)?;
         g.bind_vertex_array(Some(vao));

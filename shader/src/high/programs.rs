@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 use super::*;
 use regex::Regex;
-pub const NAMES: [&str; 12] = [
+const NAMES: [&str; 15] = [
     "shadow",
     "gbuffers_skybasic",
     "gbuffers_terrain",
@@ -14,6 +14,9 @@ pub const NAMES: [&str; 12] = [
     "composite6",
     "composite7",
     "final",
+    "gbuffers_entities",
+    "gbuffers_entities_translucent",
+    "gbuffers_block",
 ];
 pub struct Program {
     pub name: &'static str,
@@ -125,23 +128,41 @@ pub unsafe fn link(g: &Context, vs: &str, fs: &str) -> Res<gl::Program> {
     }
     Ok(id)
 }
-pub unsafe fn load(g: &Context, dir: &Path) -> Res<Vec<Program>> {
-    let mut names = NAMES.to_vec();
-    if dir.join("entities").exists() {
-        names.extend([
-            "gbuffers_entities",
-            "gbuffers_entities_translucent",
-            "gbuffers_block",
-        ]);
+/// Length-prefixed PNGs and UTF-8 source from the verified local archive.
+/// The Java buffer only needs to remain live during initialization.
+pub struct Sources<'a>(pub &'a [u8]);
+impl<'a> Sources<'a> {
+    pub fn take(&mut self) -> Res<&'a [u8]> {
+        let (len, tail) = self
+            .0
+            .split_first_chunk::<4>()
+            .ok_or("Missing pack entry")?;
+        let (bytes, rest) = tail
+            .split_at_checked(u32::from_le_bytes(*len) as usize)
+            .ok_or("Truncated pack entry")?;
+        self.0 = rest;
+        Ok(bytes)
     }
-    let mut stages = vec![];
+    fn text(&mut self) -> Res<&'a str> {
+        std::str::from_utf8(self.take()?).map_err(|e| e.to_string())
+    }
+}
+
+pub unsafe fn load(g: &Context, sources: &mut Sources) -> Res<Vec<Program>> {
+    let mut stages = Vec::with_capacity(NAMES.len());
+    if let Err(error) = compile(g, sources, &mut stages) {
+        for stage in stages {
+            g.delete_program(stage.id);
+        }
+        return Err(error);
+    }
+    Ok(stages)
+}
+unsafe fn compile(g: &Context, sources: &mut Sources, stages: &mut Vec<Program>) -> Res<()> {
     let draw = Regex::new(r"(?:DRAWBUFFERS:\s*(\d+)|RENDERTARGETS:\s*([\d, ]+))").unwrap();
-    for (idx, name) in names.into_iter().enumerate() {
-        let read = |ext: &str| {
-            std::fs::read_to_string(dir.join(format!("{name}.{ext}"))).map_err(|e| e.to_string())
-        };
-        let vs = source(&read("vsh")?, idx, true);
-        let fs = source(&read("fsh")?, idx, false);
+    for (idx, name) in NAMES.into_iter().enumerate() {
+        let vs = source(sources.text()?, idx, true);
+        let fs = source(sources.text()?, idx, false);
         let ssr = idx == 4;
         let fs = if ssr {
             gpu::reflection::specialize(fs)?
@@ -172,5 +193,8 @@ pub unsafe fn load(g: &Context, dir: &Path) -> Res<Vec<Program>> {
             targets,
         });
     }
-    Ok(stages)
+    if !sources.0.is_empty() {
+        return Err("Unexpected trailing shader data".into());
+    }
+    Ok(())
 }

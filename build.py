@@ -20,6 +20,7 @@ FABRIC = {"IndigoHook", "MeshHook", "WriterHook", "SeparateAoHook"}
 NATIVES = {
     "linux-x86_64/libvescryl_core.so": "target/release/libvescryl_core.so",
     "windows-x86_64/vescryl_core.dll": "target/x86_64-pc-windows-gnu/release/vescryl_core.dll",
+    "windows-x86_64/vescryl_shader.dll": "shader/target/x86_64-pc-windows-gnu/release/vescryl_shader.dll",
     "linux-x86_64/libvescryl_shader.so": "shader/target/release/libvescryl_shader.so",
 }
 
@@ -110,7 +111,6 @@ def package(loader, deps):
             jar.write(path, "natives/" + name)
         for name in ("LICENSE", "NOTICE"):
             jar.write(name, "META-INF/" + name)
-        jar.write("shader/prepare.py", "vescryl/prepare.py")
         jar.write("docs/brand/vescryl.png", "vescryl.png")
     print(out, flush=True)
     return out
@@ -137,6 +137,9 @@ def main():
     subprocess.run(cargo, check=True)
     subprocess.run([*cargo, "--target", "x86_64-pc-windows-gnu"], check=True)
     subprocess.run(cargo, cwd="shader", check=True)
+    subprocess.run(
+        [*cargo, "--target", "x86_64-pc-windows-gnu"], cwd="shader", check=True
+    )
     jars = [package(loader, deps) for loader in ("fabric", "neoforge", "forge")]
     Path("dist/SHA256SUMS").write_text(
         "".join(f"{sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in jars)
