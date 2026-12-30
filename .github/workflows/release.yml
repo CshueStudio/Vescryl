@@ -34,10 +34,11 @@ jobs:
           rustup default stable
           rustup target add x86_64-pc-windows-gnu
           # Older MinGW linkers can emit invalid HIGHLOW relocations for Rust TLS.
-          linker="$RUNNER_TEMP/vescryl-link"
-          mkdir -p "$linker"
-          ln -s "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" "$linker/ld.lld"
-          echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS=-Clink-arg=-B$linker -Clink-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
+          gcc_lib=$(dirname "$(x86_64-w64-mingw32-gcc -print-file-name=libgcc.a)")
+          mingw_lib=$(dirname "$(x86_64-w64-mingw32-gcc -print-file-name=dllcrt2.o)")
+          flags="-Clinker=rust-lld -Clinker-flavor=ld.lld -Lnative=$gcc_lib -Lnative=$mingw_lib"
+          flags="$flags -Clink-arg=$mingw_lib/dllcrt2.o -Clink-arg=$gcc_lib/crtbegin.o -Clink-arg=$gcc_lib/crtend.o"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
       - name: 로더별 JAR 생성
         run: |
           cmp README.md docs/README.md
